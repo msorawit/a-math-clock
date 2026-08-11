@@ -68,7 +68,10 @@ function clickSound(){tone(600,.09,"sine",.16)}
 function beepSound(){tone(440,1,"square",.35)}
 
 function fmt(s){
-  const neg=s<0, a=Math.abs(s),m=Math.floor(a/60),sec=a%60;
+  const neg=s<0;
+  const wholeSeconds=Math.floor(Math.abs(s));
+  const m=Math.floor(wholeSeconds/60);
+  const sec=wholeSeconds%60;
   return (neg?"-":"") + String(m).padStart(2,"0")+":"+String(sec).padStart(2,"0");
 }
 function render(){
