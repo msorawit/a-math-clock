@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#263238">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>A-Math Clock</title>
+<link rel="manifest" href="./manifest.json">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#263238;font-family:Arial,"Noto Sans Thai",sans-serif}
+body{touch-action:manipulation}
+.app{height:100dvh;display:flex;flex-direction:column}
+.player{flex:1;display:flex;align-items:center;justify-content:center;font-size:clamp(4rem,16vw,10rem);font-weight:800;user-select:none;position:relative}
+#p1{background:#111;color:#fff;transform:rotate(180deg)}
+#p2{background:#f5f5f5;color:#111}
+.player.inactive{opacity:.28}
+.player.overtime{background:#d32f2f!important;color:#fff!important}
+.player:active{filter:brightness(.9)}
+.badge{position:absolute;top:12px;font-size:14px;letter-spacing:.5px;opacity:.65}
+#p1 .badge{transform:rotate(180deg);top:auto;bottom:12px}
+.controls{height:86px;min-height:86px;background:#37474f;color:#fff;display:flex;align-items:center;justify-content:center;gap:8px;padding:8px env(safe-area-inset-right) 8px env(safe-area-inset-left)}
+.controls>*{font-size:16px}
+input{width:62px;text-align:center;padding:10px;border:0;border-radius:8px;font-weight:700}
+button{padding:10px 13px;border:0;border-radius:8px;font-weight:700;background:#ffd54f;color:#222}
+button:active{transform:scale(.97)}
+.status{position:fixed;left:8px;bottom:2px;font-size:9px;color:#fff;opacity:.35;pointer-events:none}
+</style>
+</head>
+<body>
+<div class="app">
+  <div id="p1" class="player" aria-label="ผู้เล่น 1"><span id="t1">22:00</span><span class="badge">PLAYER 1</span></div>
+  <div class="controls">
+    <input id="minutes" type="number" min="1" max="180" value="22" inputmode="numeric">
+    <span>นาที</span>
+    <button id="pause">หยุด</button>
+    <button id="reset">เริ่มใหม่</button>
+  </div>
+  <div id="p2" class="player" aria-label="ผู้เล่น 2"><span id="t2">22:00</span><span class="badge">PLAYER 2</span></div>
+</div>
+<div class="status" id="status">OFFLINE READY</div>
+
+<script>
+"use strict";
+
+let time1=1320,time2=1320,active=0,lastTick=0,timer=null,audioCtx=null,wakeLock=null;
+let beeped1=false,beeped2=false;
+
+const p1=document.getElementById("p1"),p2=document.getElementById("p2");
+const t1=document.getElementById("t1"),t2=document.getElementById("t2");
+const minutes=document.getElementById("minutes");
+
+function audioInit(){
+  if(!audioCtx) audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+  if(audioCtx.state==="suspended") audioCtx.resume();
+}
+function tone(freq,duration,type="sine",gainValue=.12){
+  if(!audioCtx)return;
+  const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+  o.type=type;o.frequency.value=freq;o.connect(g);g.connect(audioCtx.destination);
+  g.gain.setValueAtTime(gainValue,audioCtx.currentTime);
+  g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+duration);
+  o.start();o.stop(audioCtx.currentTime+duration);
+}
+function clickSound(){tone(600,.09,"sine",.16)}
+function beepSound(){tone(440,1,"square",.35)}
+
+function fmt(s){
+  const neg=s<0, a=Math.abs(s),m=Math.floor(a/60),sec=a%60;
+  return (neg?"-":"") + String(m).padStart(2,"0")+":"+String(sec).padStart(2,"0");
+}
+function render(){
+  t1.textContent=fmt(time1);t2.textContent=fmt(time2);
+  p1.classList.toggle("overtime",time1<0);p2.classList.toggle("overtime",time2<0);
+  p1.classList.toggle("inactive",active===2);p2.classList.toggle("inactive",active===1);
+}
+function tick(){
+  const now=performance.now();
+  const elapsed=(now-lastTick)/1000;
+  if(elapsed<.05)return;
+  lastTick=now;
+  if(active===1) time1-=elapsed;
+  else if(active===2) time2-=elapsed;
+  const s1=Math.ceil(time1),s2=Math.ceil(time2);
+  if(active===1 && s1<0 && !beeped1){beeped1=true;beepSound()}
+  if(active===2 && s2<0 && !beeped2){beeped2=true;beepSound()}
+  render();
+}
+function startLoop(){clearInterval(timer);lastTick=performance.now();timer=setInterval(tick,100)}
+function switchTurn(side){
+  audioInit(); clickSound();
+  if(active!==0 && active!==side)return;
+  active=side===1?2:1;
+  requestWake();
+  startLoop();render();
+}
+function pause(){
+  if(active) tick();
+  clearInterval(timer);timer=null;active=0;render();
+  if(wakeLock){wakeLock.release().catch(()=>{});wakeLock=null}
+}
+function reset(){
+  pause();
+  const mins=Math.max(1,Math.min(180,parseInt(minutes.value)||22));
+  time1=time2=mins*60;beeped1=beeped2=false;render();
+}
+async function requestWake(){
+  try{if("wakeLock" in navigator)wakeLock=await navigator.wakeLock.request("screen")}catch(e){}
+}
+document.addEventListener("visibilitychange",async()=>{
+  if(document.visibilityState==="visible" && active) { if(!wakeLock) await requestWake(); startLoop(); }
+});
+p1.addEventListener("pointerup",()=>switchTurn(1));
+p2.addEventListener("pointerup",()=>switchTurn(2));
+document.getElementById("pause").addEventListener("click",pause);
+document.getElementById("reset").addEventListener("click",reset);
+minutes.addEventListener("change",()=>{if(active===0)reset()});
+window.addEventListener("load",reset);
+</script>
+</body>
+</html>
